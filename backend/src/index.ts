@@ -3,13 +3,30 @@ import cors from 'cors';
 import NeteaseMusicController, { NeteaseMusic } from '@chyroc/netease-music-controller';
 import { exec } from 'child_process';
 import { promisify } from 'util';
+import { WebSocketServer } from 'ws';
+import { createServer } from 'http';
 
 const execAsync = promisify(exec);
 const app = express();
 const port = 3000;
+const server = createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
 
 app.use(cors());
 app.use(express.json());
+
+// WebSocket connection handling
+wss.on('connection', (ws, req) => {
+  const url = new URL(req.url || '', `http://${req.headers.host}`);
+  const appParam = url.searchParams.get('app');
+  console.log(`New WS connection. App: ${appParam}`);
+
+  ws.on('message', (message) => {
+    console.log(`Received message: ${message}`);
+  });
+
+  ws.on('error', console.error);
+});
 
 // Helper for music control
 const controlMusic = async (res: express.Response, action: () => Promise<void>) => {
@@ -126,6 +143,7 @@ app.post('/toggle-lyrics', async (req, res) => {
   await controlMusic(res, NeteaseMusicController.toggleLyrics);
 });
 
-app.listen(port, () => {
-  console.log(`Backend server listening at http://localhost:${port}`);
+server.listen(port, '0.0.0.0', () => {
+  console.log(`Backend server listening at http://0.0.0.0:${port}`);
+  console.log(`WebSocket server ready at ws://0.0.0.0:${port}/ws`);
 });
