@@ -6,6 +6,8 @@ const API_BASE = 'http://localhost:3000';
 
 function App() {
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isLiked, setIsLiked] = useState(false);
+  const [title, setTitle] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const fetchState = async () => {
@@ -13,6 +15,8 @@ function App() {
       const res = await fetch(`${API_BASE}/state`);
       const data = await res.json();
       setIsPlaying(data.state === 'playing');
+      setIsLiked(data.isLiked);
+      setTitle(data.title || '');
       setError(null);
     } catch (err) {
       setError('Backend not connected');
@@ -21,7 +25,7 @@ function App() {
 
   useEffect(() => {
     fetchState();
-    const interval = setInterval(fetchState, 5000);
+    const interval = setInterval(fetchState, 2000); // 频率调高一点，响应更快
     return () => clearInterval(interval);
   }, []);
 
@@ -38,8 +42,8 @@ function App() {
     <div className="widget-container">
       <div className="music-widget">
         <div className="widget-header">
-          <Music size={16} />
-          <span>Netease Music</span>
+          <Music size={14} />
+          <div className="song-title">{title || 'Netease Music'}</div>
         </div>
         
         <div className="controls-main">
@@ -64,7 +68,11 @@ function App() {
             <Volume2 size={14} />
           </button>
           <button className="icon-btn small" onClick={() => control('like')}>
-            <Heart size={14} />
+            <Heart 
+              size={14} 
+              fill={isLiked ? "#ff6b6b" : "none"} 
+              color={isLiked ? "#ff6b6b" : "currentColor"} 
+            />
           </button>
         </div>
 

@@ -1,7 +1,10 @@
 import express from 'express';
 import cors from 'cors';
 import NeteaseMusicController, { NeteaseMusic } from '@chyroc/netease-music-controller';
+import { exec } from 'child_process';
+import { promisify } from 'util';
 
+const execAsync = promisify(exec);
 const app = express();
 const port = 3000;
 
@@ -18,6 +21,41 @@ const controlMusic = async (res: express.Response, action: () => Promise<void>) 
   }
 };
 
+async function getDetailedInfo() {
+  const script = `
+    tell application "System Events"
+      if exists process "NeteaseMusic" then
+        tell process "NeteaseMusic"
+          try
+            set songTitle to name of window 1
+            set isLiked to false
+            try
+              if exists menu item "取消喜欢" of menu "控制" of menu bar item "控制" of menu bar 1 then
+                set isLiked to true
+              end if
+            end try
+            return songTitle & "|" & isLiked
+          on error
+            return "Unknown|false"
+          end try
+        end tell
+      else
+        return "Not Running|false"
+      end if
+    end tell
+  `;
+  try {
+    const { stdout } = await execAsync(`osascript -e '${script}'`);
+    const parts = stdout.trim().split('|');
+    return { 
+      title: parts[0] || 'Unknown', 
+      isLiked: parts[1] === 'true' 
+    };
+  } catch {
+    return { title: 'Unknown', isLiked: false };
+  }
+}
+
 app.get('/state', async (req, res) => {
   try {
     const state = await NeteaseMusicController.getPlayState();
@@ -26,7 +64,13 @@ app.get('/state', async (req, res) => {
     else if (state === NeteaseMusic.PlayState.Paused) stateStr = 'paused';
     else if (state === NeteaseMusic.PlayState.Exit) stateStr = 'stopped';
     
-    res.json({ state: stateStr, rawState: state });
+    const details = await getDetailedInfo();
+    
+    res.json({ 
+      state: stateStr, 
+      rawState: state,
+      ...details
+    });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
