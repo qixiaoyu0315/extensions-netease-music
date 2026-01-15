@@ -16,17 +16,68 @@ app.use(cors());
 app.use(express.json());
 
 // WebSocket connection handling
-wss.on('connection', (ws, req) => {
+const tileClients = new Set<any>();
+
+wss.on('connection', (ws: any, req) => {
   const url = new URL(req.url || '', `http://${req.headers.host}`);
   const appParam = url.searchParams.get('app');
-  console.log(`New WS connection. App: ${appParam}`);
+  
+  if (appParam === 'tile') {
+    tileClients.add(ws);
+    console.log('Tile client connected');
+  }
 
-  ws.on('message', (message) => {
-    console.log(`Received message: ${message}`);
+  ws.on('close', () => {
+    tileClients.delete(ws);
+    console.log('Client disconnected');
   });
 
   ws.on('error', console.error);
 });
+
+// Netease Music Monitor
+let notPlayingSince: number | null = null;
+const FIVE_MINUTES_MS = 10000;
+const CHECK_INTERVAL_MS = 10000; // 10 seconds
+
+setInterval(async () => {
+  if (tileClients.size === 0) return;
+
+  try {
+    const state = await NeteaseMusicController.getPlayState();
+    const isPlaying = (state === NeteaseMusic.PlayState.Playing);
+
+    if (isPlaying) {
+      notPlayingSince = null;
+      const message = JSON.stringify({ name: "neteasemusic", action: true });
+      tileClients.forEach(client => {
+        if (client.readyState === 1) client.send(message);
+      });
+    } else {
+      if (notPlayingSince === null) {
+        notPlayingSince = Date.now();
+      }
+
+      if (Date.now() - notPlayingSince >= FIVE_MINUTES_MS) {
+        const message = JSON.stringify({ name: "neteasemusic", action: false });
+        tileClients.forEach(client => {
+          if (client.readyState === 1) client.send(message);
+        });
+      }
+    }
+  } catch (error) {
+    // Treat error (app closed) as not playing
+    if (notPlayingSince === null) {
+      notPlayingSince = Date.now();
+    }
+    if (Date.now() - notPlayingSince >= FIVE_MINUTES_MS) {
+      const message = JSON.stringify({ name: "neteasemusic", action: false });
+      tileClients.forEach(client => {
+        if (client.readyState === 1) client.send(message);
+      });
+    }
+  }
+}, CHECK_INTERVAL_MS);
 
 // Helper for music control
 const controlMusic = async (res: express.Response, action: () => Promise<void>) => {
